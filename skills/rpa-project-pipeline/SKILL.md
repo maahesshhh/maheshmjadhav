@@ -8,6 +8,11 @@ description: Runs an RPA/CareFlo portal automation from BRD to test plan by chai
 You coordinate other skills. Do not do a stage's work from memory. For each
 stage, load the named skill with the Skill tool and follow it.
 
+**Handoff format.** Every stage saves Markdown and/or JSON files in the
+working folder, because the next stage reads them. This overrides any stage
+skill's default delivery format (for example "deliver as a Docs artifact").
+Offer Docs, XLSX or Word versions at the end instead.
+
 ## Pipeline
 
 | # | Stage | Skill | Input | Output |
@@ -35,9 +40,16 @@ Studio part.
 2. Ask once for anything essential that is missing. The BRD is required.
    Everything else is optional, so note what's absent and carry on.
 3. Create a working folder `rpa-pipeline/<project-name>/` and a
-   `pipeline-state.md` file in it (format below).
-4. Ask whether to run stage 1. It's recommended but optional. Skip it if
-   the user declines or there are no past projects to search.
+   `pipeline-state.md` file in it (format below). Copy the user's inputs to
+   `00-input/` and keep that folder out of version control (add a
+   `.gitignore`), because BRDs and masters can contain patient data.
+4. **Profile every master or spreadsheet** the user supplies: row counts,
+   how full each column is, duplicates, invalid values (for example future
+   DOBs, "NULL" strings), and columns the BRD relies on that are missing or
+   empty. Report counts only. Never copy patient rows into outputs or chat.
+   Empty or missing columns become gaps in stage 3.
+5. Stage 1: if there are past projects to search, ask whether to run it.
+   If there are none, skip it without asking and record why.
 
 ## Stages 1-3
 
@@ -47,6 +59,9 @@ Run them in order. After each stage:
 - Update `pipeline-state.md`.
 - Give the user a 2-3 line summary, then move to the next stage. Don't wait
   for confirmation here unless the stage's own skill asks a question.
+- If the BRD's section numbers are not stored in its headings (common with
+  Word auto-numbering), rebuild them from the BRD's own cross-references and
+  say so in the requirements package.
 
 ## GATE: confirm before tech selection (mandatory)
 
@@ -65,8 +80,9 @@ Present:
 Then ask, giving these options:
 - **Proceed:** go to tech selection with the current requirements and
   the listed assumptions.
-- **Revise:** the user answers clarifications or corrects requirements.
-  Update the stage 2/3 outputs, then show the gate again.
+- **Revise:** the user answers clarifications, corrects requirements or
+  sends new inputs. Update the stage 2/3 outputs (see Revisions), then show
+  the gate again.
 - **Stop:** save state and end. The pipeline can be resumed later.
 
 If blocking gaps exist, say plainly that a decision made now may change once
@@ -88,17 +104,23 @@ Run them in order, passing the saved outputs forward. Rules:
 Once stage 6 is done:
 1. If stage 4 didn't choose Process Studio, skip stage 7, mark it
    `n/a` in the state file, and go to Finish.
-2. Otherwise ask: "Ready to build the Process Studio workflow?" Start only
-   on a yes. Otherwise save state and finish.
-3. **7a** `ae-automation-designer`: plan the workflow from the SDD.
+2. Otherwise ask: "Ready to build the Process Studio workflow?" with these
+   options: **Yes, build now**; **Generate Drools too** (only when stage 4
+   put the decisions in a rule engine: run
+   `brd-flowchart-to-production-ready-drools-rule-engine` first so the
+   workflow calls a real rule set); **Review first** (save state as
+   `on hold` and finish). Start only on a yes.
+3. Rules that can't be built because data is missing or empty are built as
+   clearly marked placeholders, never with invented values.
+4. **7a** `ae-automation-designer`: plan the workflow from the SDD.
    Every requirement in scope for Process Studio must map to a step or a
    sub-workflow.
-4. **7b** `ae-workflow-gen`: generate the files from the 7a plan. Save them in
+5. **7b** `ae-workflow-gen`: generate the files from the 7a plan. Save them in
    `07-workflow/`.
-5. **7c** `ae-code-reviewer`: review the generated files. If it reports
+6. **7c** `ae-code-reviewer`: review the generated files. If it reports
    Critical or High findings, fix them with `ae-workflow-gen` and run the
    review again, up to 2 rounds. Then list any findings still open.
-6. Check that each stage 6 test case has a matching path in the workflow,
+7. Check that each stage 6 test case has a matching path in the workflow,
    and flag tests that don't.
 
 ## pipeline-state.md format
@@ -123,11 +145,24 @@ Once stage 6 is done:
 ## Decisions and overrides
 ```
 
+## Revisions
+
+When the user sends answers, corrections or new inputs after a stage is done:
+- Update the existing outputs in place. Keep every existing ID (REQ-, CON-,
+  ASM-, GAP-) and never reuse one; add new items with new IDs.
+- Mark changes with a revision tag (for example `r2`) and note what changed
+  at the top of the file and in `pipeline-state.md`.
+- Re-run the stage skill's validator (for example the requirements
+  validator) and regenerate the readable summaries from the JSON.
+- Then update every later stage that depends on what changed.
+
 ## Resuming
 
 If `pipeline-state.md` already exists, read it, tell the user where things
 stand, and continue from the first stage not marked done. If the gate
-isn't marked approved, show it again before stage 4.
+isn't marked approved, show it again before stage 4. A stage marked
+`on hold` means the user paused there: ask its question again before
+starting it.
 
 ## If a skill is unavailable
 
@@ -139,7 +174,8 @@ silently.
 ## Finish
 
 When the last stage that applies is done, list every output file, the open
-gaps and any open review findings. If the chosen tech isn't Process Studio,
+gaps and any open review findings. Offer shareable versions (Docs for the
+solution design, XLSX for the gap register and test cases). If the chosen tech isn't Process Studio,
 suggest the build skill that fits: `playwright-portal-developer`
 (Playwright) or `brd-flowchart-to-production-ready-drools-rule-engine`
 (rules). Don't start that build unless the user asks.
